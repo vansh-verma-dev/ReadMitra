@@ -1,0 +1,50 @@
+MONGO_USER=vermavansh6061_db_user
+MONGO_PASS=vTfFVx2NONeIzdgJ
+
+Project ka flow
+User register/login karega (JWT auth)
+Login ke baad document scan/upload karega (image ya PDF)
+OCR se text nikalega (English + Hindi)
+Text save hoga MongoDB mein
+User text padh sakta hai, ya sun sakta hai (Text-to-Speech), Hindi ya English mein
+Tech stack (meri recommendation)
+Part	Tool
+Frontend	React + Vite + Tailwind
+Backend	Node.js + Express
+DB	MongoDB + Mongoose
+Auth	JWT + bcrypt
+File upload	Multer + Cloudinary (ya local pehle)
+OCR	Tesseract.js (free, Hindi support hin+eng)
+Listen (TTS)	Browser Web Speech API (speechSynthesis), free, Hindi/English dono
+
+Tesseract.js se shuru karo kyunki free hai aur interview mein explain karna easy hai. Baad mein accuracy chahiye ho to Google Vision API ya Azure OCR upgrade kar sakte ho.
+
+Features (phase-wise)
+
+Phase 1: Auth
+
+Register, login, logout, protected routes
+Password hashing, JWT in httpOnly cookie
+
+Phase 2: Scan + OCR
+
+Image upload (camera ya gallery)
+Language select: Hindi / English / Both
+Text extract, preview, edit option
+
+Phase 3: Documents library
+
+Scanned docs ki list, search, delete, rename
+Har doc ka original image + extracted text
+
+Phase 4: Read & Listen
+
+Reader mode (font size, dark mode)
+Listen button: play, pause, speed control, voice language select
+
+Phase 5: Interview-level polish
+
+Rate limiting, input validation (Zod/Joi), error handling middleware
+Pagination, loading/error states
+README with screenshots, live deploy (Vercel + Render)
+Optional: PDF multi-page support, export as TXT/PDF
