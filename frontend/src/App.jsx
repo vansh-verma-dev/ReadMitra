@@ -4,6 +4,8 @@ import { Routes, Route, useLocation } from "react-router-dom";
 import Navbar from "./components/Navbar";
 import SplashScreen from "./components/SplaceScreen";
 import Home from "./pages/HomePage";
+import SignUpPage from "./pages/SignUpPage";
+import LoginPage from "./pages/LoginPage";
 
 function App() {
   const location = useLocation();
@@ -16,6 +18,9 @@ function App() {
         <Routes>
           <Route path="/" element={<SplashScreen />} />
           <Route path="/home" element={<Home />} />
+          <Route path="/signup" element={<SignUpPage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="*" element={<h1>404 Not Found</h1>} />
 
        
         </Routes>
