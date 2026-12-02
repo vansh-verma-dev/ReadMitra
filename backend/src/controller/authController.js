@@ -109,4 +109,21 @@ const deleteUser = async (req, res) => {
     }
 };
 
-export { registerUser, LoginUser, GetSingleUser, deleteUser };
+// GEt Profile 
+
+const Profile = async (req , res)=>{
+    try {
+        const userId = req.user.id;
+
+        const user = await  User.findById(userId).select("-password");
+          if (!user) {
+            return res.status(404).json({ message: "User not found" });
+        }
+
+        res.status(200).json({success: true , message : "User Profile Fetched" , data : user})
+    } catch (error) {
+        res.status(500).json({ message: "Server error" , error: error.message})
+    }
+}
+
+export { registerUser, LoginUser, GetSingleUser, deleteUser , Profile };
