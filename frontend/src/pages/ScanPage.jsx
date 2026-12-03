@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import {
   FaCamera,
+  FaImage,
   FaVolumeUp,
   FaStop,
   FaSpinner,
@@ -16,6 +17,9 @@ const API = `${API_URL}/api`;
 
 const MAX_SIZE = 5 * 1024 * 1024;
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
+
+const isMobileDevice = () =>
+  /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 // Languages the user can choose to read / listen in
 const LANGS = [
@@ -33,7 +37,10 @@ const getSourceCode = (language, text) => {
 };
 
 const ScanPage = () => {
-  const inputRef = useRef(null);
+  const inputRef = useRef(null); // gallery
+  const cameraInputRef = useRef(null); // phone camera
+  const videoRef = useRef(null); // laptop camera window
+  const streamRef = useRef(null);
   const speechId = useRef(0);
 
   const [file, setFile] = useState(null);
@@ -48,6 +55,7 @@ const ScanPage = () => {
   const [translating, setTranslating] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [error, setError] = useState("");
+  const [cameraOpen, setCameraOpen] = useState(false);
 
   const authHeaders = () => ({
     Authorization: `Bearer ${localStorage.getItem("token")}`,
@@ -64,8 +72,19 @@ const ScanPage = () => {
   }, [file]);
 
   useEffect(() => {
-    return () => window.speechSynthesis?.cancel();
+    return () => {
+      window.speechSynthesis?.cancel();
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+    };
   }, []);
+
+  // Show the live camera inside the camera window
+  useEffect(() => {
+    if (cameraOpen && videoRef.current && streamRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+      videoRef.current.play().catch(() => {});
+    }
+  }, [cameraOpen]);
 
   const getErrorMessage = (err) => {
     if (!err.response) {
@@ -156,8 +175,10 @@ const ScanPage = () => {
   const handleFile = (e) => {
     const selected = e.target.files?.[0];
     e.target.value = "";
-    if (!selected) return;
+    if (selected) acceptFile(selected);
+  };
 
+  const acceptFile = (selected) => {
     if (!ALLOWED_TYPES.includes(selected.type)) {
       setError("Only JPG, PNG and WEBP images are allowed.");
       return;
@@ -169,6 +190,57 @@ const ScanPage = () => {
 
     setFile(selected);
     runScan(selected);
+  };
+
+  // Camera: phones open the camera app, laptops open a live camera window
+  const openCamera = async () => {
+    setError("");
+
+    if (isMobileDevice() || !navigator.mediaDevices?.getUserMedia) {
+      cameraInputRef.current?.click();
+      return;
+    }
+
+    try {
+      streamRef.current = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "environment" },
+        audio: false,
+      });
+      setCameraOpen(true);
+    } catch {
+      setError(
+        "Camera is blocked or not found. Allow camera access, or choose an image from your gallery."
+      );
+    }
+  };
+
+  const closeCamera = () => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
+    setCameraOpen(false);
+  };
+
+  const capturePhoto = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) return;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d").drawImage(video, 0, 0);
+
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) return;
+        const photo = new File([blob], `scan-${Date.now()}.jpg`, {
+          type: "image/jpeg",
+        });
+        closeCamera();
+        acceptFile(photo);
+      },
+      "image/jpeg",
+      0.92
+    );
   };
 
   // User picks the language they want to read
@@ -288,7 +360,7 @@ const ScanPage = () => {
           </div>
         )}
 
-        {/* One input: on phones it offers Camera and Gallery */}
+        {/* Gallery */}
         <input
           ref={inputRef}
           type="file"
@@ -297,23 +369,77 @@ const ScanPage = () => {
           className="hidden"
         />
 
+        {/* Phone camera */}
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={handleFile}
+          className="hidden"
+        />
+
+        {/* Laptop camera window */}
+        {cameraOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4">
+            <div className="w-full max-w-lg rounded-2xl bg-white p-4">
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                className="aspect-video w-full rounded-xl bg-black object-cover"
+              />
+              <div className="mt-4 flex gap-3">
+                <button
+                  type="button"
+                  onClick={capturePhoto}
+                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-teal-600 py-3 font-semibold text-white hover:bg-teal-700"
+                >
+                  <FaCamera /> Capture
+                </button>
+                <button
+                  type="button"
+                  onClick={closeCamera}
+                  className="flex-1 rounded-xl border border-slate-300 py-3 font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Step 1: scan / upload */}
         {!file ? (
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            className="mt-6 flex w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-teal-300 bg-white px-6 py-14 text-center transition hover:bg-teal-50"
-          >
-            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-teal-600 text-2xl text-white">
+          <div className="mt-6 rounded-2xl border-2 border-dashed border-teal-300 bg-white px-6 py-10 text-center">
+            <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-teal-600 text-2xl text-white">
               <FaCamera />
             </span>
-            <span className="mt-4 text-lg font-semibold text-slate-800">
+            <p className="mt-4 text-lg font-semibold text-slate-800">
               Scan or upload document
-            </span>
-            <span className="mt-1 text-xs text-slate-500">
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
               JPG, PNG or WEBP · up to 5 MB
-            </span>
-          </button>
+            </p>
+
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:justify-center">
+              <button
+                type="button"
+                onClick={openCamera}
+                className="flex items-center justify-center gap-2 rounded-xl bg-teal-600 px-6 py-3 font-semibold text-white transition hover:bg-teal-700"
+              >
+                <FaCamera /> Use camera
+              </button>
+              <button
+                type="button"
+                onClick={() => inputRef.current?.click()}
+                className="flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-6 py-3 font-semibold text-slate-700 transition hover:bg-slate-50"
+              >
+                <FaImage /> Choose from gallery
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="mt-6 flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200">
             <img
