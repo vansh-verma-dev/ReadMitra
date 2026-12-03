@@ -1,15 +1,10 @@
-
 import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import {
   FaCamera,
-  FaImage,
   FaVolumeUp,
   FaStop,
   FaSpinner,
-  FaTrash,
-  FaFileAlt,
-  FaLanguage,
   FaRedo,
 } from "react-icons/fa";
 
@@ -20,91 +15,71 @@ const API_URL = (
 const API = `${API_URL}/api`;
 
 const MAX_SIZE = 5 * 1024 * 1024;
+const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
-const ALLOWED_TYPES = [
-  "image/jpeg",
-  "image/png",
-  "image/webp",
+// Languages the user can choose to read / listen in
+const LANGS = [
+  { code: "en", label: "English", voice: "en-IN", name: "English" },
+  { code: "hi", label: "हिन्दी", voice: "hi-IN", name: "Hindi" },
 ];
 
-const DOC_LANGS = [
-  { ocr: "eng", code: "en", label: "English" },
-  { ocr: "hin", code: "hi", label: "हिन्दी" },
-];
-
-const VIEW_LANGS = [
-  { code: "en", label: "English", voice: "en-IN" },
-  { code: "hi", label: "हिन्दी", voice: "hi-IN" },
-];
+// Which language is the scanned document written in?
+const getSourceCode = (language, text) => {
+  if (language === "eng") return "en";
+  if (language === "hin") return "hi";
+  const devanagari = (text.match(/[ऀ-ॿ]/g) || []).length;
+  const latin = (text.match(/[A-Za-z]/g) || []).length;
+  return devanagari > latin ? "hi" : "en";
+};
 
 const ScanPage = () => {
-  const cameraRef = useRef(null);
-  const galleryRef = useRef(null);
+  const inputRef = useRef(null);
   const speechId = useRef(0);
 
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState("");
 
-  const [docLang, setDocLang] = useState(DOC_LANGS[0]);
-  const [texts, setTexts] = useState({});
-  const [sourceCode, setSourceCode] = useState(null);
-  const [view, setView] = useState(null);
+  const [texts, setTexts] = useState({}); // { en: "...", hi: "..." }
+  const [sourceCode, setSourceCode] = useState(null); // language of the document
+  const [view, setView] = useState(null); // language chosen by the user
   const [confidence, setConfidence] = useState(null);
 
   const [scanning, setScanning] = useState(false);
   const [translating, setTranslating] = useState(false);
   const [speaking, setSpeaking] = useState(false);
-
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
 
-  const authHeaders = () => {
-    const token = localStorage.getItem("token");
-
-    return {
-      Authorization: `Bearer ${token}`,
-    };
-  };
+  const authHeaders = () => ({
+    Authorization: `Bearer ${localStorage.getItem("token")}`,
+  });
 
   useEffect(() => {
     if (!file) {
       setPreview("");
       return;
     }
-
     const url = URL.createObjectURL(file);
     setPreview(url);
-
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
   useEffect(() => {
-    return () => {
-      window.speechSynthesis?.cancel();
-    };
+    return () => window.speechSynthesis?.cancel();
   }, []);
 
   const getErrorMessage = (err) => {
     if (!err.response) {
-      return "Server se connection nahi ho pa raha. Please try again.";
+      return "Cannot reach the server. Please check your connection and try again.";
     }
-
     if (err.response.status === 404) {
-      return "API endpoint nahi mila. Render deployment aur API URL check karein.";
+      return "API not found. Please check the API URL and deployment.";
     }
-
     if (err.response.status === 401) {
-      return "Session expire ho gaya hai. Please login again.";
+      return "Your session has expired. Please login again.";
     }
-
-    if (err.response.status === 413) {
-      return "Image size bahut badi hai. Maximum 5 MB allowed hai.";
-    }
-
     if (err.response.status === 429) {
-      return "Too many requests. Thodi der baad try karein.";
+      return "Too many requests. Please try again in a little while.";
     }
-
     return (
       err.response.data?.message ||
       err.response.data?.error ||
@@ -123,94 +98,49 @@ const ScanPage = () => {
     setSourceCode(null);
     setView(null);
     setConfidence(null);
-    setError("");
-    setSuccess("");
-  };
-
-  const handleFile = (e) => {
-    const selected = e.target.files?.[0];
-
-    if (!selected) return;
-
-    e.target.value = "";
-
-    setError("");
-    setSuccess("");
-
-    if (!ALLOWED_TYPES.includes(selected.type)) {
-      setError("Only JPG, PNG and WEBP images are allowed.");
-      return;
-    }
-
-    if (selected.size > MAX_SIZE) {
-      setError("Image size must be less than 5 MB.");
-      return;
-    }
-
-    stopSpeaking();
-    setFile(selected);
-    resetResults();
   };
 
   const removeFile = () => {
     stopSpeaking();
     setFile(null);
     resetResults();
-
-    if (cameraRef.current) cameraRef.current.value = "";
-    if (galleryRef.current) galleryRef.current.value = "";
+    setError("");
   };
 
-  const handleScan = async () => {
-    if (!file || scanning) return;
-
+  // Scan starts automatically as soon as the user picks a photo
+  const runScan = async (image) => {
     if (!localStorage.getItem("token")) {
       setError("Please login before scanning a document.");
       return;
     }
 
     stopSpeaking();
-    setError("");
-    setSuccess("");
-    setScanning(true);
     resetResults();
+    setError("");
+    setScanning(true);
 
     try {
       const formData = new FormData();
+      formData.append("image", image);
+      formData.append("language", "auto"); // the app detects the document language
 
-      formData.append("image", file);
-      formData.append("language", docLang.ocr);
-
-      const { data } = await axios.post(
-        `${API}/documents/scan`,
-        formData,
-        {
-          headers: authHeaders(),
-          timeout: 120000,
-        }
-      );
-
-      if (!data?.text) {
-        throw new Error("No readable text found in this document.");
-      }
-
-      setTexts({
-        [docLang.code]: data.text,
+      const { data } = await axios.post(`${API}/documents/scan`, formData, {
+        headers: authHeaders(),
+        timeout: 120000,
       });
 
-      setSourceCode(docLang.code);
-      setView(docLang.code);
-      setConfidence(
-        typeof data.confidence === "number"
-          ? data.confidence
-          : null
-      );
+      if (!data?.text) {
+        throw new Error("EMPTY");
+      }
 
-      setSuccess("Document scanned successfully!");
+      const code = getSourceCode(data.language, data.text);
+      setTexts({ [code]: data.text });
+      setSourceCode(code);
+      setConfidence(typeof data.confidence === "number" ? data.confidence : null);
     } catch (err) {
       setError(
-        err.message === "No readable text found in this document."
-          ? err.message
+        err.message === "EMPTY"
+          ? "No readable text found. Please try a clearer, straight photo."
           : getErrorMessage(err)
       );
     } finally {
@@ -218,129 +148,107 @@ const ScanPage = () => {
     }
   };
 
-  const showLanguage = async (code) => {
-    if (code === view || translating || !texts[sourceCode]) {
+  const handleFile = (e) => {
+    const selected = e.target.files?.[0];
+    e.target.value = "";
+    if (!selected) return;
+
+    if (!ALLOWED_TYPES.includes(selected.type)) {
+      setError("Only JPG, PNG and WEBP images are allowed.");
+      return;
+    }
+    if (selected.size > MAX_SIZE) {
+      setError("Image must be smaller than 5 MB.");
       return;
     }
 
+    setFile(selected);
+    runScan(selected);
+  };
+
+  // User picks the language they want to read
+  const chooseLanguage = async (code) => {
+    if (translating || !sourceCode || code === view) return;
+
     stopSpeaking();
     setError("");
-    setSuccess("");
+    const previous = view;
+    setView(code);
 
+    // Translate only if the document is in the other language
     if (!texts[code]) {
       setTranslating(true);
-
       try {
         const { data } = await axios.post(
           `${API}/documents/translate`,
-          {
-            text: texts[sourceCode],
-            from: sourceCode,
-            to: code,
-          },
-          {
-            headers: {
-              ...authHeaders(),
-              "Content-Type": "application/json",
-            },
-            timeout: 120000,
-          }
+          { text: texts[sourceCode], from: sourceCode, to: code },
+          { headers: authHeaders(), timeout: 120000 }
         );
 
         if (!data?.translatedText) {
-          throw new Error("Translation returned empty text.");
+          throw new Error("EMPTY");
         }
-
-        setTexts((prev) => ({
-          ...prev,
-          [code]: data.translatedText,
-        }));
+        setTexts((prev) => ({ ...prev, [code]: data.translatedText }));
       } catch (err) {
         setError(
-          err.message === "Translation returned empty text."
-            ? err.message
+          err.message === "EMPTY"
+            ? "Translation came back empty. Please try again."
             : getErrorMessage(err)
         );
-
+        setView(previous);
+      } finally {
         setTranslating(false);
-        return;
       }
-
-      setTranslating(false);
     }
-
-    setView(code);
   };
 
   const speak = () => {
     const synth = window.speechSynthesis;
     const text = texts[view];
-
-    const langInfo = VIEW_LANGS.find(
-      (item) => item.code === view
-    );
+    const langInfo = LANGS.find((l) => l.code === view);
 
     if (!synth || !text || !langInfo) {
-      setError("Text-to-Speech is not supported on this device.");
+      setError("Audio reading is not supported on this device.");
       return;
     }
 
     const voices = synth.getVoices();
-
     const prefix = langInfo.voice.slice(0, 2).toLowerCase();
-
     if (
       voices.length &&
-      !voices.some((v) =>
-        v.lang.toLowerCase().startsWith(prefix)
-      )
+      !voices.some((v) => v.lang.toLowerCase().startsWith(prefix))
     ) {
       setError(
-        `No ${langInfo.label} voice is available on this device.`
+        `No ${langInfo.name} voice found on this device. Install one in your device's text-to-speech settings.`
       );
       return;
     }
 
     setError("");
     synth.cancel();
-
     speechId.current += 1;
     const currentId = speechId.current;
 
-    const chunks = (
-      text.match(/[^.!?।\n]+[.!?।]?/g) || [text]
-    )
-      .map((item) => item.trim())
+    const chunks = (text.match(/[^.!?।\n]+[.!?।]?/g) || [text])
+      .map((c) => c.trim())
       .filter(Boolean);
 
     let completed = 0;
-
     chunks.forEach((chunk) => {
       const utterance = new SpeechSynthesisUtterance(chunk);
-
       utterance.lang = langInfo.voice;
       utterance.rate = 0.95;
 
       utterance.onend = () => {
         if (speechId.current !== currentId) return;
-
         completed += 1;
-
-        if (completed === chunks.length) {
-          setSpeaking(false);
-        }
+        if (completed === chunks.length) setSpeaking(false);
       };
-
       utterance.onerror = () => {
-        if (speechId.current === currentId) {
-          setSpeaking(false);
-          setError("Audio reading stopped unexpectedly.");
-        }
+        if (speechId.current === currentId) setSpeaking(false);
       };
-
       synth.speak(utterance);
     });
-
     setSpeaking(true);
   };
 
@@ -348,323 +256,172 @@ const ScanPage = () => {
 
   return (
     <main className="min-h-screen bg-[#f4f7f6] px-4 py-8 sm:py-12">
-
-      <div className="mx-auto max-w-3xl">
-
-        {/* Header */}
-        <div className="mb-8 text-center">
-
-          <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-teal-100 text-teal-700">
-            <FaFileAlt size={28} />
-          </div>
-
-          <h1 className="text-3xl font-bold text-slate-900">
-            ReadMitra
-          </h1>
-
-          <p className="mt-2 text-slate-500">
-            Scan your document, understand its text and listen
-            in your preferred language.
-          </p>
-
-        </div>
+      <div className="mx-auto max-w-2xl">
+        <h1 className="text-2xl font-bold text-slate-900">Scan a document</h1>
+        <p className="mt-1 text-sm text-slate-500">
+          Scan or upload a document, then choose the language you want to read.
+        </p>
 
         {/* Error */}
         {error && (
-          <div className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          <div className="mt-5 flex items-start justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
             <span>{error}</span>
-            <button onClick={() => setError("")}>✕</button>
+            <div className="flex shrink-0 items-center gap-3">
+              {file && !scanning && !sourceCode && (
+                <button
+                  type="button"
+                  onClick={() => runScan(file)}
+                  className="flex items-center gap-1 font-semibold hover:underline"
+                >
+                  <FaRedo className="text-xs" /> Retry
+                </button>
+              )}
+              <button type="button" onClick={() => setError("")} aria-label="Close">
+                ✕
+              </button>
+            </div>
           </div>
         )}
 
-        {/* Success */}
-        {success && (
-          <div className="mb-4 rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-700">
-            {success}
+        {/* One input: on phones it offers Camera and Gallery */}
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          onChange={handleFile}
+          className="hidden"
+        />
+
+        {/* Step 1: scan / upload */}
+        {!file ? (
+          <button
+            type="button"
+            onClick={() => inputRef.current?.click()}
+            className="mt-6 flex w-full flex-col items-center justify-center rounded-2xl border-2 border-dashed border-teal-300 bg-white px-6 py-14 text-center transition hover:bg-teal-50"
+          >
+            <span className="flex h-16 w-16 items-center justify-center rounded-full bg-teal-600 text-2xl text-white">
+              <FaCamera />
+            </span>
+            <span className="mt-4 text-lg font-semibold text-slate-800">
+              Scan or upload document
+            </span>
+            <span className="mt-1 text-xs text-slate-500">
+              JPG, PNG or WEBP · up to 5 MB
+            </span>
+          </button>
+        ) : (
+          <div className="mt-6 flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-slate-200">
+            <img
+              src={preview}
+              alt="Your document"
+              className="h-16 w-16 rounded-lg object-cover"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium text-slate-800">
+                {file.name}
+              </p>
+              <p className="text-xs text-slate-500">
+                {scanning
+                  ? "Reading your document..."
+                  : sourceCode
+                  ? "Document is ready"
+                  : "Could not read this document"}
+              </p>
+            </div>
+            {scanning ? (
+              <FaSpinner className="animate-spin text-xl text-teal-600" />
+            ) : (
+              <button
+                type="button"
+                onClick={removeFile}
+                className="text-sm font-medium text-teal-700 hover:underline"
+              >
+                Scan another
+              </button>
+            )}
           </div>
         )}
 
-        {/* Upload Section */}
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+        {scanning && (
+          <p className="mt-2 text-center text-xs text-slate-500">
+            The first scan can take up to 30 seconds.
+          </p>
+        )}
 
-          <div className="mb-5">
-            <h2 className="text-lg font-bold text-slate-800">
-              1. Upload your document
-            </h2>
-
-            <p className="mt-1 text-sm text-slate-500">
-              Select a clear image of your document.
+        {/* Step 2: choose language, then get only that language */}
+        {sourceCode && (
+          <section className="mt-5 rounded-2xl bg-white p-5 ring-1 ring-slate-200">
+            <p className="text-sm font-semibold text-slate-800">
+              Which language do you want?
             </p>
-          </div>
 
-          <input
-            ref={cameraRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            capture="environment"
-            onChange={handleFile}
-            className="hidden"
-          />
-
-          <input
-            ref={galleryRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            onChange={handleFile}
-            className="hidden"
-          />
-
-          {!preview ? (
-
-            <div className="rounded-2xl border-2 border-dashed border-teal-200 bg-teal-50/50 p-7 text-center sm:p-10">
-
-              <FaImage className="mx-auto text-4xl text-teal-600" />
-
-              <p className="mt-4 font-semibold text-slate-700">
-                Choose your document image
-              </p>
-
-              <p className="mt-2 text-xs text-slate-500">
-                JPG, PNG or WEBP · Maximum 5 MB
-              </p>
-
-              <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
-
+            <div className="mt-3 flex gap-2">
+              {LANGS.map((l) => (
                 <button
-                  onClick={() => cameraRef.current?.click()}
-                  className="flex items-center justify-center gap-2 rounded-xl bg-teal-600 px-6 py-3 font-semibold text-white hover:bg-teal-700"
+                  key={l.code}
+                  type="button"
+                  onClick={() => chooseLanguage(l.code)}
+                  disabled={translating}
+                  className={`rounded-full border px-6 py-2 font-medium transition disabled:opacity-60 ${
+                    view === l.code
+                      ? "border-teal-600 bg-teal-600 text-white"
+                      : "border-slate-200 text-slate-600 hover:border-teal-400"
+                  }`}
                 >
-                  <FaCamera /> Open Camera
+                  {l.label}
                 </button>
-
-                <button
-                  onClick={() => galleryRef.current?.click()}
-                  className="flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-6 py-3 font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  <FaImage /> Choose Image
-                </button>
-
-              </div>
-
+              ))}
             </div>
 
-          ) : (
-
-            <div className="overflow-hidden rounded-2xl border border-slate-200">
-
-              <div className="flex items-center justify-between bg-slate-50 p-3">
-
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold text-slate-700">
-                    {file.name}
+            {view && (
+              <>
+                {confidence !== null && confidence < 60 && (
+                  <p className="mt-4 rounded-lg bg-amber-50 p-3 text-xs text-amber-700">
+                    Some words may be wrong. A clearer, straight photo will give
+                    better results.
                   </p>
+                )}
 
-                  <p className="text-xs text-slate-500">
-                    {(file.size / 1024).toFixed(1)} KB
-                  </p>
+                <div className="mt-4 min-h-40 whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-4 text-sm leading-7 text-slate-800">
+                  {translating ? (
+                    <span className="flex items-center gap-2 text-slate-500">
+                      <FaSpinner className="animate-spin" /> Getting your text...
+                    </span>
+                  ) : (
+                    currentText
+                  )}
                 </div>
 
                 <button
-                  onClick={removeFile}
-                  disabled={scanning}
-                  className="ml-3 flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-red-600 hover:bg-red-50 disabled:opacity-40"
-                >
-                  <FaTrash /> Remove
-                </button>
-
-              </div>
-
-              <div className="bg-slate-100 p-3">
-                <img
-                  src={preview}
-                  alt="Selected document"
-                  className="mx-auto max-h-80 w-full rounded-lg object-contain"
-                />
-              </div>
-
-            </div>
-
-          )}
-
-        </section>
-
-        {/* Language Selection */}
-        <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-
-          <div className="mb-5">
-            <h2 className="text-lg font-bold text-slate-800">
-              2. Select document language
-            </h2>
-
-            <p className="mt-1 text-sm text-slate-500">
-              Choose the language already written in your document.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-
-            {DOC_LANGS.map((lang) => (
-
-              <button
-                key={lang.code}
-                onClick={() => setDocLang(lang)}
-                disabled={scanning}
-                className={`rounded-xl border p-4 font-semibold transition ${
-                  docLang.code === lang.code
-                    ? "border-teal-600 bg-teal-50 text-teal-700"
-                    : "border-slate-200 text-slate-600 hover:border-teal-300"
-                }`}
-              >
-                {lang.label}
-              </button>
-
-            ))}
-
-          </div>
-
-          <button
-            onClick={handleScan}
-            disabled={!file || scanning}
-            className="mt-5 flex w-full items-center justify-center gap-3 rounded-xl bg-slate-900 py-4 font-bold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-
-            {scanning ? (
-              <>
-                <FaSpinner className="animate-spin" />
-                Processing Document...
-              </>
-            ) : (
-              <>
-                <FaFileAlt />
-                Scan Document
-              </>
-            )}
-
-          </button>
-
-          {scanning && (
-            <p className="mt-3 text-center text-xs text-slate-500">
-              Please wait while ReadMitra processes your document.
-            </p>
-          )}
-
-        </section>
-
-        {/* Results */}
-        {view && (
-
-          <section className="mt-5 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-
-            <div className="flex flex-wrap items-center justify-between gap-3">
-
-              <div>
-                <h2 className="text-lg font-bold text-slate-800">
-                  3. Your document text
-                </h2>
-
-                <p className="mt-1 text-sm text-slate-500">
-                  Read, translate or listen to your document.
-                </p>
-              </div>
-
-              {confidence !== null && (
-                <span className="rounded-lg bg-teal-50 px-3 py-2 text-xs font-semibold text-teal-700">
-                  Confidence: {confidence}%
-                </span>
-              )}
-
-            </div>
-
-            {/* Language switch */}
-            <div className="mt-5 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
-
-              {VIEW_LANGS.map((lang) => (
-
-                <button
-                  key={lang.code}
-                  onClick={() => showLanguage(lang.code)}
-                  disabled={translating || !texts[lang.code] && !texts[sourceCode]}
-                  className={`flex items-center justify-center gap-2 rounded-lg py-3 text-sm font-semibold transition ${
-                    view === lang.code
-                      ? "bg-white text-teal-700 shadow-sm"
-                      : "text-slate-500 hover:text-slate-800"
+                  type="button"
+                  onClick={speaking ? stopSpeaking : speak}
+                  disabled={translating || !currentText}
+                  className={`mt-3 flex w-full items-center justify-center gap-2 rounded-xl py-3 font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                    speaking
+                      ? "bg-red-600 hover:bg-red-700"
+                      : "bg-teal-600 hover:bg-teal-700"
                   }`}
                 >
-                  <FaLanguage />
-                  {lang.label}
+                  {speaking ? (
+                    <>
+                      <FaStop /> Stop
+                    </>
+                  ) : (
+                    <>
+                      <FaVolumeUp /> Listen
+                    </>
+                  )}
                 </button>
 
-              ))}
-
-            </div>
-
-            {/* Translation loader */}
-            {translating && (
-              <div className="mt-4 flex items-center justify-center gap-3 rounded-xl bg-teal-50 p-5 text-sm text-teal-700">
-                <FaSpinner className="animate-spin" />
-                Translating your document...
-              </div>
+                <p className="mt-3 text-center text-xs text-slate-400">
+                  Translation is only for understanding. For medical or legal
+                  documents, please confirm with a professional.
+                </p>
+              </>
             )}
-
-            {/* Extracted text */}
-            <div className="mt-4 min-h-48 whitespace-pre-wrap break-words rounded-xl border border-slate-200 bg-slate-50 p-5 text-sm leading-8 text-slate-800">
-              {currentText}
-            </div>
-
-            {confidence !== null && confidence < 60 && (
-              <p className="mt-3 rounded-lg bg-amber-50 p-3 text-xs text-amber-700">
-                The extracted text may contain errors.
-                Try uploading a clearer image.
-              </p>
-            )}
-
-            {/* Audio */}
-            <button
-              onClick={speaking ? stopSpeaking : speak}
-              disabled={translating || !currentText}
-              className={`mt-5 flex w-full items-center justify-center gap-3 rounded-xl py-4 font-bold text-white transition disabled:opacity-40 ${
-                speaking
-                  ? "bg-red-600 hover:bg-red-700"
-                  : "bg-teal-600 hover:bg-teal-700"
-              }`}
-            >
-              {speaking ? (
-                <>
-                  <FaStop /> Stop Reading
-                </>
-              ) : (
-                <>
-                  <FaVolumeUp /> Listen to Document
-                </>
-              )}
-            </button>
-
-            <button
-              onClick={() => {
-                stopSpeaking();
-                resetResults();
-              }}
-              className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 py-3 text-sm font-semibold text-slate-600 hover:bg-slate-50"
-            >
-              <FaRedo /> Scan Another Document
-            </button>
-
-            <p className="mt-5 text-center text-xs leading-5 text-slate-400">
-              Translations are intended for understanding.
-              Please verify important medical or legal information
-              with a qualified professional.
-            </p>
-
           </section>
-
         )}
-
-        <footer className="mt-8 text-center text-xs text-slate-400">
-          ReadMitra · Making documents easier to read and understand.
-        </footer>
-
       </div>
-
     </main>
   );
 };
