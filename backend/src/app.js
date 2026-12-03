@@ -5,6 +5,7 @@ import authRouter from "./router/authRouter.js";
 import scanRouter from "./router/documents.js";
 import notFoundMiddleware from "./middleware/notFoundMiddleware.js";
 import errorMiddleware from "./middleware/errorMiddleware.js";
+import historyRouter from "./router/historyRouter.js"
 
 const app = express();
 
@@ -39,6 +40,7 @@ app.get("/", (req, res) => {
 
 app.use("/api/auth", authRouter);
 app.use("/api/documents", scanRouter);
+app.use("/api/history", historyRouter);
 
 app.use(notFoundMiddleware);
 app.use(errorMiddleware);

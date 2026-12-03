@@ -114,6 +114,7 @@ const ScanPage = () => {
       return;
     }
 
+
     stopSpeaking();
     resetResults();
     setError("");
@@ -137,6 +138,10 @@ const ScanPage = () => {
       setTexts({ [code]: data.text });
       setSourceCode(code);
       setConfidence(typeof data.confidence === "number" ? data.confidence : null);
+
+      if (data.success) {
+        console.log("Scan history saved successfully");
+      }
     } catch (err) {
       setError(
         err.message === "EMPTY"
@@ -324,8 +329,8 @@ const ScanPage = () => {
                 {scanning
                   ? "Reading your document..."
                   : sourceCode
-                  ? "Document is ready"
-                  : "Could not read this document"}
+                    ? "Document is ready"
+                    : "Could not read this document"}
               </p>
             </div>
             {scanning ? (
@@ -362,11 +367,10 @@ const ScanPage = () => {
                   type="button"
                   onClick={() => chooseLanguage(l.code)}
                   disabled={translating}
-                  className={`rounded-full border px-6 py-2 font-medium transition disabled:opacity-60 ${
-                    view === l.code
+                  className={`rounded-full border px-6 py-2 font-medium transition disabled:opacity-60 ${view === l.code
                       ? "border-teal-600 bg-teal-600 text-white"
                       : "border-slate-200 text-slate-600 hover:border-teal-400"
-                  }`}
+                    }`}
                 >
                   {l.label}
                 </button>
@@ -396,11 +400,10 @@ const ScanPage = () => {
                   type="button"
                   onClick={speaking ? stopSpeaking : speak}
                   disabled={translating || !currentText}
-                  className={`mt-3 flex w-full items-center justify-center gap-2 rounded-xl py-3 font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                    speaking
+                  className={`mt-3 flex w-full items-center justify-center gap-2 rounded-xl py-3 font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-40 ${speaking
                       ? "bg-red-600 hover:bg-red-700"
                       : "bg-teal-600 hover:bg-teal-700"
-                  }`}
+                    }`}
                 >
                   {speaking ? (
                     <>
