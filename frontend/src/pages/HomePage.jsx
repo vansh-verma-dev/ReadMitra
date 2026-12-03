@@ -1,14 +1,8 @@
-import Navbar from "../components/Navbar";
-
- 
-
-const Home = () => {
-  return (
+function HomePage(){
+  return(
     <div>
-        <Navbar/>
-        <h1>HomePAge</h1>
+      <h1>HOME PAGE</h1>
     </div>
-  );
-};
-
-export default Home;
+  )
+}
+export default HomePage;

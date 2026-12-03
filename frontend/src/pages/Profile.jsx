@@ -42,7 +42,7 @@ function ProfilePage() {
         }
       );
 
-      setUser(response.data.user);
+      setUser(response.data.data);
     } catch (error) {
       setError(
         error.response?.data?.message ||
@@ -70,25 +70,25 @@ function ProfilePage() {
       icon: FaGlobe,
       title: "Reading Language",
       subtitle: "Manage your preferred language",
-      link: "/settings",
+      link: "/profile",
     },
     {
       icon: FaVolumeUp,
       title: "Voice Settings",
       subtitle: "Manage voice and speech speed",
-      link: "/settings",
+      link: "/profile",
     },
     {
       icon: FaLock,
       title: "Change Password",
       subtitle: "Update your account password",
-      link: "/change-password",
+      link: "/profile",
     },
     {
       icon: FaCog,
       title: "Account Settings",
       subtitle: "Manage your account",
-      link: "/settings",
+      link: "/profile",
     },
   ];
 
