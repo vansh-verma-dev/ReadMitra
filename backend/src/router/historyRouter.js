@@ -1,10 +1,19 @@
-
 import express from "express";
-import { getHistory } from "../controller/historyController.js";
-import authMiddleware from "../middleware/authMiddleware.js";
+import verifyToken from "../middleware/authMiddleware.js";
+import {
+  addHistory,
+  getHistory,
+  getSingleHistory,
+  deleteHistory,
+} from "../controller/historyController.js";
 
 const router = express.Router();
 
-router.get("/", authMiddleware, getHistory);
+router.use(verifyToken);
+
+router.post("/", addHistory);
+router.get("/", getHistory);
+router.get("/:id", getSingleHistory);
+router.delete("/:id", deleteHistory);
 
 export default router;
